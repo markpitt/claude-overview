@@ -1,6 +1,7 @@
 ---
 // A project's own bar under the shared header: its name, then its own sections. Project names
-// are mono, as on the main site's Work cards.
+// are mono, as on the main site's Work cards. The name sits inside the nav, so every link in the
+// bar is in a landmark.
 //
 // Part of the site chrome kit (personal-brand designs/site-chrome/). Do not edit a copy.
 
@@ -25,9 +26,9 @@ const { name, href, links, label = name } = Astro.props;
 ---
 
 <div class="mpc-sub">
-  <div class="mpc-sub-inner">
+  <nav class="mpc-sub-inner" aria-label={label}>
     <a class="mpc-product" href={href}>{name}</a>
-    <nav aria-label={label}>
+    <div class="mpc-sub-links">
       {
         links.map((link) => (
           <a href={link.href} aria-current={link.current ? 'page' : undefined}>
@@ -35,6 +36,6 @@ const { name, href, links, label = name } = Astro.props;
           </a>
         ))
       }
-    </nav>
-  </div>
+    </div>
+  </nav>
 </div>

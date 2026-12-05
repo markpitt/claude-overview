@@ -10,6 +10,7 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::api_credit::CreditSummary;
 use crate::cc_service::CcSummary;
+use crate::credits::ExtraUsage;
 use crate::github::Pr;
 use crate::status::StatusSnapshot;
 use crate::store::Store;
@@ -61,6 +62,9 @@ pub struct Memory {
     pub block_armed: bool,
     pub week_armed: bool,
     pub credit_armed: bool,
+    /// Extra usage switched on but unusable (no credit): alerts once, re-arms
+    /// when Claude Code records it as usable again.
+    pub extra_usage_armed: bool,
     /// Pull requests already seen. None until the first list arrives, which is
     /// taken in silently so setting up a token doesn't bring a flood.
     pub prs_seen: Option<Vec<String>>,
@@ -73,6 +77,7 @@ impl Default for Memory {
             block_armed: true,
             week_armed: true,
             credit_armed: true,
+            extra_usage_armed: true,
             prs_seen: None,
         }
     }
@@ -144,15 +149,83 @@ fn pct(used: f64, limit: f64) -> u32 {
     (used / limit * 100.0).round() as u32
 }
 
+/// Extra usage that is switched on but can't be used, most often because its
+/// credit has run out. Alerts once per spell, under the plan switch.
+pub fn extra_usage_notes(mem: &mut Memory, s: &AlertSettings, e: &ExtraUsage) -> Vec<Note> {
+    if !e.blocked() {
+        // Re-arm only on a reading that says it is usable (or off), never on
+        // an unknown one, so a gap in the file can't bring a repeat alert.
+        if e.clear() {
+            mem.extra_usage_armed = true;
+        }
+        return Vec::new();
+    }
+    if !std::mem::replace(&mut mem.extra_usage_armed, false) || !s.plan {
+        return Vec::new();
+    }
+    vec![if e.out_of_credits() {
+        note(
+            "Extra usage has no credit",
+            "Claude Code last recorded that extra usage is switched on but has no credit, so work is likely \
+             to stop when the 5-hour block runs out instead of carrying on. If you have added credit since, \
+             this clears when Claude Code next checks. Otherwise add credit in your claude.ai usage settings.",
+        )
+    } else {
+        note(
+            "Extra usage is unavailable",
+            format!(
+                "Claude Code last recorded that extra usage is switched on but can't be used ({}), so work is \
+                 likely to stop when the 5-hour block runs out.",
+                reason_text(e.disabled_reason.as_deref().unwrap_or_default())
+            ),
+        )
+    }]
+}
+
+/// `out_of_credits` -> `out of credits`.
+fn reason_text(reason: &str) -> String {
+    reason.replace('_', " ")
+}
+
+/// Added to a 5-hour block alert while extra usage can't pick up the slack.
+fn block_stop_warning(e: &ExtraUsage) -> &'static str {
+    if e.out_of_credits() {
+        " Claude Code last saw no credit for extra usage, so work is likely to stop when the block runs out."
+    } else if e.blocked() {
+        " Claude Code last saw extra usage as unavailable, so work is likely to stop when the block runs out."
+    } else {
+        ""
+    }
+}
+
 pub fn plan_notes(mem: &mut Memory, s: &AlertSettings, cc: &CcSummary) -> Vec<Note> {
-    let mut out = Vec::new();
+    let mut out = extra_usage_notes(mem, s, &cc.extra_usage);
     let t = s.threshold();
-    if let Some(limit) = cc.settings.block_limit_usd {
+    let stop = block_stop_warning(&cc.extra_usage);
+    // Claude Code's own credit weights first, your dollar estimate otherwise.
+    if let Some(budget) = cc.credits.block_budget {
+        let used = cc.current_block.as_ref().map_or(0.0, |b| b.credits);
+        let uncredited = cc.current_block.as_ref().map_or(0, |b| b.uncredited);
+        if crossing(&mut mem.block_armed, used, budget, t) && s.plan {
+            let missing = match uncredited {
+                0 => String::new(),
+                1 => " 1 response used a model with no weight and isn't counted.".into(),
+                n => format!(" {n} responses used models with no weight and aren't counted."),
+            };
+            out.push(note(
+                format!("5-hour block {}% used", pct(used, budget)),
+                format!(
+                    "About {used:.0} of {budget:.0} plan credits, estimated with Claude Code's own weights.{missing} \
+                     The block resets 5 hours after it started.{stop}"
+                ),
+            ));
+        }
+    } else if let Some(limit) = cc.settings.block_limit_usd {
         let used = cc.current_block.as_ref().map_or(0.0, |b| b.cost_usd);
         if crossing(&mut mem.block_armed, used, limit, t) && s.plan {
             out.push(note(
                 format!("5-hour block {}% used", pct(used, limit)),
-                format!("${used:.2} of your ${limit:.0} estimate. The block resets 5 hours after it started."),
+                format!("${used:.2} of your ${limit:.0} estimate. The block resets 5 hours after it started.{stop}"),
             ));
         }
     }
@@ -402,6 +475,82 @@ mod tests {
         assert!(!crossing(&mut armed, 5.0, 100.0, 0.8));
         assert!(crossing(&mut armed, 90.0, 100.0, 0.8));
         assert!(!crossing(&mut armed, 90.0, 0.0, 0.8));
+    }
+
+    fn extra(enabled: bool, reason: Option<&str>) -> ExtraUsage {
+        ExtraUsage {
+            enabled: Some(enabled),
+            disabled_reason: reason.map(String::from),
+        }
+    }
+
+    #[test]
+    fn extra_usage_without_credit_alerts_once_then_rearms() {
+        let s = AlertSettings::default();
+        let mut m = Memory::default();
+        let none = extra(true, Some("out_of_credits"));
+        let n = extra_usage_notes(&mut m, &s, &none);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].title, "Extra usage has no credit");
+        assert!(
+            extra_usage_notes(&mut m, &s, &none).is_empty(),
+            "once per spell"
+        );
+        // Credit added: re-armed, and the next spell alerts again.
+        assert!(extra_usage_notes(&mut m, &s, &extra(true, None)).is_empty());
+        assert_eq!(extra_usage_notes(&mut m, &s, &none).len(), 1);
+    }
+
+    #[test]
+    fn an_unknown_reading_does_not_rearm() {
+        let s = AlertSettings::default();
+        let mut m = Memory::default();
+        let none = extra(true, Some("out_of_credits"));
+        assert_eq!(extra_usage_notes(&mut m, &s, &none).len(), 1);
+        // The file was missing or the keys absent: nothing known, no re-arm.
+        assert!(extra_usage_notes(&mut m, &s, &ExtraUsage::default()).is_empty());
+        assert!(extra_usage_notes(&mut m, &s, &none).is_empty(), "no repeat");
+        // Switched off counts as a clear reading.
+        assert!(extra_usage_notes(&mut m, &s, &extra(false, None)).is_empty());
+        assert_eq!(extra_usage_notes(&mut m, &s, &none).len(), 1);
+    }
+
+    #[test]
+    fn extra_usage_alerts_follow_the_plan_switch_and_the_facts() {
+        let off = AlertSettings {
+            plan: false,
+            ..AlertSettings::default()
+        };
+        let mut m = Memory::default();
+        assert!(extra_usage_notes(&mut m, &off, &extra(true, Some("out_of_credits"))).is_empty());
+        assert!(!m.extra_usage_armed, "switched off, still counted as seen");
+
+        let s = AlertSettings::default();
+        let mut m = Memory::default();
+        // Extra usage off, or nothing recorded: nothing to say.
+        assert!(extra_usage_notes(&mut m, &s, &extra(false, Some("out_of_credits"))).is_empty());
+        assert!(extra_usage_notes(&mut m, &s, &ExtraUsage::default()).is_empty());
+        // Another reason gets a plainer title and says what Claude Code gave.
+        let n = extra_usage_notes(&mut m, &s, &extra(true, Some("org_disabled")));
+        assert_eq!(n[0].title, "Extra usage is unavailable");
+        assert!(n[0].body.contains("(org disabled)"));
+    }
+
+    #[test]
+    fn block_alerts_say_work_will_stop_without_extra_usage() {
+        assert!(block_stop_warning(&extra(true, Some("out_of_credits"))).contains("no credit"));
+        assert!(block_stop_warning(&extra(true, Some("org_disabled"))).contains("unavailable"));
+        assert_eq!(block_stop_warning(&extra(true, None)), "");
+        assert_eq!(block_stop_warning(&ExtraUsage::default()), "");
+    }
+
+    #[test]
+    fn memory_saved_before_extra_usage_existed_still_loads_armed() {
+        let m: Memory =
+            serde_json::from_str(r#"{"blockArmed":false,"weekArmed":true,"creditArmed":true}"#)
+                .unwrap();
+        assert!(m.extra_usage_armed);
+        assert!(!m.block_armed);
     }
 
     fn credit(spent: f64) -> CreditSummary {

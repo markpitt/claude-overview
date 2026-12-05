@@ -15,7 +15,7 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "astro": "7.2.2"
+    "astro": "7.4.12"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
@@ -24,6 +24,8 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "vite": "8.2.1"
+    "vite": "8.3.8",
+    "@astrojs/compiler-rs": "0.5.2",
+    "@astrojs/vite-plugin-astro": "0.1.3"
   }
 }

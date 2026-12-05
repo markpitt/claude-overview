@@ -3,39 +3,96 @@ name: Release
 # Push a tag like v0.2.0 (matching the app version) to build every platform
 # into a draft release with signed updater files and latest.json. Publish the
 # draft on GitHub to make it the update everyone's app picks up.
+#
+# Every action is pinned to a full commit SHA, since the build job holds the
+# updater signing key. Each job gets only the permissions it needs.
 
 on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   draft:
     name: Draft release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     outputs:
       id: ${{ steps.release.outputs.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Tag matches the app version
         run: node scripts/version.mjs --tag "$GITHUB_REF_NAME"
       - name: Create the draft
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "Claude Overview $GITHUB_REF_NAME" --generate-notes
           fi
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -1)
+          # Drafts aren't served by the releases/tags endpoint, so search every page of releases.
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -1)
+          test -n "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  # Third-party licence notices for the installers: cargo-about for the Rust crates, plus the npm
+  # packages and fonts bundled into the windows. Made once, then carried by every build and
+  # attached to the release.
+  licences:
+    name: Third-party licences
+    needs: draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-03
+        with:
+          toolchain: stable
+      - run: npm ci
+      - run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: Write THIRD_PARTY_LICENSES.txt
+        run: |
+          mkdir -p out
+          (cd src-tauri && cargo about generate about.hbs -o ../out/rust.txt)
+          node scripts/third-party-licences.mjs out/rust.txt src-tauri/THIRD_PARTY_LICENSES.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: third-party-licences
+          path: src-tauri/THIRD_PARTY_LICENSES.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.id }}
+        run: |
+          # A re-run replaces the copy attached last time.
+          old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | select(.name == "THIRD_PARTY_LICENSES.txt") | .id')
+          if [ -n "$old" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"; fi
+          gh api -X POST -H "Content-Type: text/plain" --input src-tauri/THIRD_PARTY_LICENSES.txt \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=THIRD_PARTY_LICENSES.txt" >/dev/null
 
   build:
     name: Build (${{ matrix.platform }})
-    needs: draft
+    needs: [draft, licences]
     strategy:
       fail-fast: false
       matrix:
@@ -47,25 +104,35 @@ jobs:
           - platform: macos-latest
             args: --bundles app,dmg --target universal-apple-darwin
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 90
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Linux build dependencies
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch, 2026-12-03
         with:
+          toolchain: stable
           targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
       - run: npm ci
-      - uses: tauri-apps/tauri-action@v1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-licences
+          path: src-tauri
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -77,3 +144,52 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+  # tauri-action uploads to a draft, which has no public download links yet, so latest.json
+  # points at api.github.com asset URLs (rate limited, and a host the privacy page would have to
+  # name) and carries no notes. Rewrite it to the public github.com links, and add checksums for
+  # people who download by hand.
+  tidy:
+    name: Tidy latest.json and add checksums
+    needs: [draft, licences, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: ${{ needs.draft.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rewrite latest.json
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '[.[] | {id, name}]' > out/assets.json
+          latest_id=$(jq -r '.[] | select(.name == "latest.json") | .id' out/assets.json)
+          test -n "$latest_id"
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$latest_id" > out/latest.json
+          node scripts/latest-json.mjs out/latest.json out/assets.json "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          cat out/latest.json
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$latest_id"
+          gh api -X POST -H "Content-Type: application/json" --input out/latest.json \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json" >/dev/null
+      - name: Add SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          mkdir -p out/files
+          jq -r '.[] | select(.name != "latest.json" and .name != "SHA256SUMS.txt" and (.name | endswith(".sig") | not)) | "\(.id) \(.name)"' \
+            out/assets.json | while read -r id name; do
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "out/files/$name"
+          done
+          (cd out/files && sha256sum -- * > ../SHA256SUMS.txt)
+          cat out/SHA256SUMS.txt
+          old=$(jq -r '.[] | select(.name == "SHA256SUMS.txt") | .id' out/assets.json)
+          if [ -n "$old" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"; fi
+          gh api -X POST -H "Content-Type: text/plain" --input out/SHA256SUMS.txt \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=SHA256SUMS.txt" >/dev/null

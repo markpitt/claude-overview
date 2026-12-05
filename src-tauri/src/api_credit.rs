@@ -14,12 +14,10 @@ const VERSION: &str = "2026-10-21";
 pub const DAY_MS: i64 = 86_400_000;
 const HOUR_MS: i64 = 3_600_000;
 
-/// API base URL; `CLAUDE_OVERVIEW_API_BASE` points it at a test server.
+/// API base URL; `CLAUDE_OVERVIEW_API_BASE` points it at a test server in
+/// builds that allow test overrides (see `net`).
 pub fn api_base() -> String {
-    std::env::var("CLAUDE_OVERVIEW_API_BASE")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| API_BASE.to_string())
+    crate::net::override_var("CLAUDE_OVERVIEW_API_BASE").unwrap_or_else(|| API_BASE.to_string())
 }
 
 // ---- Dates (UTC, no time zone crate needed) ----

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { HourRow } from "../types";
-import { byLocalDay, byProject, countdown, formatTokens, formatUsd, modelFamily, share, sumCost } from "./usage";
+import {
+  byLocalDay,
+  byProject,
+  countdown,
+  extraUsageWarning,
+  formatTokens,
+  formatUsd,
+  modelFamily,
+  planLabel,
+  share,
+  sumCost,
+} from "./usage";
 
 const H = 3_600_000;
 
@@ -65,5 +76,33 @@ describe("usage helpers", () => {
     expect(share(5, null)).toBeNull();
     expect(share(5, 20)).toBe(0.25);
     expect(share(50, 20)).toBe(1);
+  });
+});
+
+describe("planLabel", () => {
+  it("turns Claude Code's plan tier keys into plan names", () => {
+    expect(planLabel("default_claude_max_5x")).toBe("Max 5x");
+    expect(planLabel("default_claude_max_20x")).toBe("Max 20x");
+    expect(planLabel("claude_pro")).toBe("Pro");
+    expect(planLabel("enterprise")).toBe("Enterprise");
+  });
+});
+
+describe("extraUsageWarning", () => {
+  it("warns when extra usage is on but has no credit", () => {
+    const w = extraUsageWarning({ enabled: true, disabledReason: "out_of_credits" });
+    expect(w?.label).toBe("Extra usage: no credit");
+    expect(w?.detail).toContain("last recorded");
+  });
+
+  it("names any other reason plainly", () => {
+    expect(extraUsageWarning({ enabled: true, disabledReason: "org_disabled" })?.detail).toContain("(org disabled)");
+  });
+
+  it("says nothing when usable, switched off or unknown", () => {
+    expect(extraUsageWarning({ enabled: true, disabledReason: null })).toBeNull();
+    expect(extraUsageWarning({ enabled: false, disabledReason: "out_of_credits" })).toBeNull();
+    expect(extraUsageWarning({ enabled: null, disabledReason: "out_of_credits" })).toBeNull();
+    expect(extraUsageWarning(undefined)).toBeNull();
   });
 });

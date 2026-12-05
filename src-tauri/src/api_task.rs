@@ -150,10 +150,7 @@ pub async fn set_admin_key(state: State<'_, ApiState>, key: Option<String>) -> R
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("claude-overview/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(30))
-            .build();
+        let client = crate::net::keyed_client(Duration::from_secs(30));
         let mut failures: u32 = 0;
         loop {
             let key = tauri::async_runtime::spawn_blocking(|| keys::get(keys::ADMIN_KEY))

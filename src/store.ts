@@ -40,7 +40,12 @@ export const useApp = create<AppStore>((set) => ({
   refreshing: false,
   refresh: async () => {
     set({ refreshing: true });
-    await invoke("refresh_status");
+    try {
+      await invoke("refresh_status");
+    } catch (e) {
+      set({ refreshing: false });
+      throw e;
+    }
   },
   cc: null,
   ccScanning: false,
