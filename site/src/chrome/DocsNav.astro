@@ -1,0 +1,70 @@
+---
+// A project site's docs list, beside each docs page. The current page's sections (and, on an API
+// page, each section's members) nest under its link, so a reader can see and jump to every part of
+// the page. A small script marks the section or member being read. Without it, everything else
+// works.
+//
+// Part of the site chrome kit (personal-brand designs/site-chrome/). Do not edit a copy.
+import type { DocsLink, DocsSection } from './docs-nav';
+
+export interface Props {
+  /** The docs pages, in order. */
+  links: DocsLink[];
+  /** The current page's sections, shown under its link. Leave out for none. */
+  sections?: DocsSection[];
+  /** The nav's heading and accessible name. */
+  title?: string;
+}
+
+const { links, sections = [], title = 'Docs' } = Astro.props;
+---
+
+<nav class="mpc-docs" aria-label={title} data-mpc-docs>
+  <h2 class="mpc-docs-title">{title}</h2>
+  <ul class="mpc-docs-list">
+    {
+      links.map((l) => (
+        <li>
+          <a href={l.href} aria-current={l.current ? 'page' : undefined}>
+            {l.label}
+          </a>
+          {l.current && sections.length > 0 && (
+            <ul class="mpc-docs-sections">
+              {sections.map((s) => (
+                <li>
+                  <a class="mpc-docs-section" href={`#${s.id}`}>
+                    {s.text}
+                  </a>
+                  {s.members && s.members.length > 0 && (
+                    <ul class="mpc-docs-members">
+                      {s.members.map((m) => (
+                        <li>
+                          <a href={`#${m.id}`}>
+                            <code>{m.text}</code>
+                            {m.count && m.count > 1 && (
+                              <>
+                                <span class="mpc-docs-count" aria-hidden="true">
+                                  ×{m.count}
+                                </span>
+                                <span class="mpc-vh">, {m.count} overloads</span>
+                              </>
+                            )}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<script>
+  import { initDocsNav } from './docs-nav';
+  initDocsNav();
+</script>

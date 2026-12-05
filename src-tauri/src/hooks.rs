@@ -130,9 +130,14 @@ fn apply(dir: &Path, stdin: &str, now: i64) -> std::io::Result<()> {
             _ => Ok(()),
         },
         Ok(Some(m)) => {
-            std::fs::create_dir_all(dir)?;
+            // The app's data folder may not exist yet if the hook runs before
+            // the app ever has; both folders are private to the user.
+            if let Some(parent) = dir.parent() {
+                crate::net::private_dir(parent)?;
+            }
+            crate::net::private_dir(dir)?;
             let tmp = dir.join(format!("{name}.tmp"));
-            std::fs::write(&tmp, serde_json::to_vec(&m).map_err(std::io::Error::other)?)?;
+            crate::net::write_private(&tmp, &serde_json::to_vec(&m).map_err(std::io::Error::other)?)?;
             std::fs::rename(&tmp, &path)
         }
     }
@@ -155,8 +160,8 @@ fn modified_ms(path: &Path) -> Option<i64> {
     Some(t.duration_since(UNIX_EPOCH).ok()?.as_millis() as i64)
 }
 
-/// Sessions waiting for you, newest first. Drops markers whose transcript has
-/// moved on, and deletes very old ones.
+/// Sessions waiting for you, newest first. Deletes markers whose transcript
+/// has moved on (you replied or approved), and very old ones.
 pub fn waiting(dir: &Path, now: i64) -> Vec<Marker> {
     let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
     let mut out = vec![];
@@ -177,7 +182,9 @@ pub fn waiting(dir: &Path, now: i64) -> Vec<Marker> {
             .as_deref()
             .and_then(|t| modified_ms(Path::new(t)))
             .is_some_and(|t| t > m.at_ms + GRACE_MS);
-        if !moved_on {
+        if moved_on {
+            let _ = std::fs::remove_file(&path);
+        } else {
             out.push(m);
         }
     }
@@ -204,10 +211,25 @@ pub fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// A hook entry this app added: it runs a program with `--hook`.
+/// True when a program path names this app. Installers spell it
+/// `claude-overview`, `Claude Overview`, or `Claude.Overview` (the AppImage),
+/// so case and separators are ignored.
+fn names_this_app(command: &str) -> bool {
+    let normal: String = command
+        .chars()
+        .map(|c| if matches!(c, ' ' | '.' | '_') { '-' } else { c.to_ascii_lowercase() })
+        .collect();
+    normal.contains("claude-overview")
+}
+
+/// A hook entry this app added: it runs this program, or one named like it,
+/// with `--hook`.
 fn is_ours(handler: &Value) -> bool {
     handler.get("args").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v == HOOK_ARG))
-        && handler.get("command").and_then(Value::as_str).is_some_and(|c| c.contains("claude-overview") || c.contains("Claude Overview"))
+        && handler
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| names_this_app(c) || exe_path().is_some_and(|exe| exe == c))
 }
 
 /// Removes this app's handlers, dropping groups and events left empty.
@@ -269,10 +291,14 @@ fn read_settings(path: &Path) -> Result<Value, String> {
     }
 }
 
+/// Writes Claude Code's settings. The first write backs up the file as it was
+/// before this app ever touched it; later writes keep that backup.
 fn write_settings(path: &Path, v: &Value) -> Result<(), String> {
     if path.exists() {
         let backup = path.with_extension("json.claude-overview.bak");
-        std::fs::copy(path, &backup).map_err(|e| format!("Backing up {}: {e}", path.display()))?;
+        if !backup.exists() {
+            std::fs::copy(path, &backup).map_err(|e| format!("Backing up {}: {e}", path.display()))?;
+        }
     } else if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -304,7 +330,8 @@ pub fn status() -> HookStatus {
     }
 }
 
-/// Adds (or with `on` false, removes) the hooks. Backs the file up first.
+/// Adds (or with `on` false, removes) the hooks. The first change backs the
+/// file up.
 pub fn set_installed(on: bool) -> Result<(), String> {
     let path = settings_path().ok_or("No home folder found.")?;
     let mut v = read_settings(&path)?;
@@ -330,11 +357,11 @@ mod tests {
     #[test]
     fn events_write_and_remove_markers() {
         let dir = tmp("markers");
-        let n = r#"{"session_id":"abc-1","cwd":"/home/mark/src/tauri-sandbox","hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}"#;
+        let n = r#"{"session_id":"abc-1","cwd":"/home/user/src/example-project","hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}"#;
         apply(&dir, n, 1_000).unwrap();
         let w = waiting(&dir, 2_000);
         assert_eq!(w.len(), 1);
-        assert_eq!((w[0].kind.as_str(), w[0].project.as_str()), ("permission", "tauri-sandbox"));
+        assert_eq!((w[0].kind.as_str(), w[0].project.as_str()), ("permission", "example-project"));
 
         // Stop replaces it with "finished".
         let s = r#"{"session_id":"abc-1","hook_event_name":"Stop","last_assistant_message":"All tests pass.","stop_hook_active":false}"#;
@@ -369,10 +396,42 @@ mod tests {
         assert_eq!(waiting(&dir, mtime).len(), 1, "written just after the hook: still waiting");
         ev(mtime - 60_000);
         assert!(waiting(&dir, mtime).is_empty(), "transcript changed a minute after the marker");
+        assert!(!dir.join("s.json").exists(), "moved-on marker deleted");
         ev(mtime - MAX_AGE_MS - 10);
         assert!(waiting(&dir, mtime).is_empty());
         assert!(!dir.join("s.json").exists(), "old marker deleted");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn appimage_hooks_are_recognised() {
+        // Linux AppImage release asset name: a dot between the words.
+        let exe = "/home/user/Apps/Claude.Overview_0.1.2_amd64.AppImage";
+        let mut v = json!({});
+        add_ours(&mut v, exe).unwrap();
+        assert!(installed_in(&v, exe));
+        add_ours(&mut v, exe).unwrap();
+        assert_eq!(v.pointer("/hooks/Stop").unwrap().as_array().unwrap().len(), 1, "no duplicates");
+        strip_ours(&mut v);
+        assert_eq!(v, json!({}));
+
+        for c in ["/opt/Claude Overview/claude-overview", r"C:\Program Files\Claude Overview\claude-overview.exe", "/Applications/Claude Overview.app/Contents/MacOS/claude-overview"] {
+            assert!(names_this_app(c), "{c}");
+        }
+        assert!(!names_this_app("/usr/bin/notify-send"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn markers_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tmp("private");
+        let dir = root.join("waiting");
+        apply(&dir, r#"{"session_id":"p","hook_event_name":"Stop"}"#, 1).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&dir.join("p.json")), 0o600);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -416,8 +475,14 @@ mod tests {
         let mut v = read_settings(&path).unwrap();
         add_ours(&mut v, "/usr/bin/claude-overview").unwrap();
         write_settings(&path, &v).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("settings.json.claude-overview.bak")).unwrap(), r#"{"theme":"dark"}"#);
+        let backup = dir.join("settings.json.claude-overview.bak");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), r#"{"theme":"dark"}"#);
         assert!(installed_in(&read_settings(&path).unwrap(), "/usr/bin/claude-overview"));
+        // Removing (or adding again) keeps the backup of the original file.
+        let mut v = read_settings(&path).unwrap();
+        strip_ours(&mut v);
+        write_settings(&path, &v).unwrap();
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), r#"{"theme":"dark"}"#);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

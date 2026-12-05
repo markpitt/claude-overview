@@ -59,8 +59,8 @@ describe("short dates", () => {
 describe("display helpers", () => {
   it("shortens a home folder to ~", async () => {
     const { tildePath } = await import("./format");
-    expect(tildePath("/home/mark/.claude/projects")).toBe("~/.claude/projects");
-    expect(tildePath("C:\\Users\\Mark\\.claude\\projects")).toBe("~\\.claude\\projects");
+    expect(tildePath("/home/user/.claude/projects")).toBe("~/.claude/projects");
+    expect(tildePath("C:\\Users\\user\\.claude\\projects")).toBe("~\\.claude\\projects");
     expect(tildePath("/srv/claude/projects")).toBe("/srv/claude/projects");
   });
   it("puts Statuspage headlines in sentence case", async () => {

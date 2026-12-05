@@ -55,6 +55,10 @@ export interface Block {
   tokens: number;
   costUsd: number;
   messages: number;
+  /** Plan credits from Claude Code's own weights; 0 when those weren't found. */
+  credits: number;
+  /** Responses whose model has no credit weight. */
+  uncredited: number;
 }
 
 export interface CcSettings {
@@ -62,6 +66,23 @@ export interface CcSettings {
   blockLimitUsd: number | null;
   weekLimitUsd: number | null;
   planPriceUsd: number | null;
+  /** Plan tier key in Claude Code's credit table, e.g. default_claude_max_5x. */
+  planTier: string | null;
+}
+
+/** Claude Code's plan credit weights, read from ~/.claude.json. Keep in step with credits.rs. */
+export interface CreditInfo {
+  source: string | null;
+  found: boolean;
+  note: string | null;
+  /** Pro is derived from the Max multipliers when Claude Code lists no Pro tier (derived: true). */
+  plans: { key: string; credits: number; derived: boolean }[];
+  /** The account's tier as Claude Code records it. */
+  detectedTier: string | null;
+  /** The tier in use: chosen in Settings, else detected. */
+  tier: string | null;
+  blockBudget: number | null;
+  unweightedModels: string[];
 }
 
 export interface Totals {
@@ -84,6 +105,16 @@ export interface CcSummary {
   week: Totals;
   unpricedModels: string[];
   settings: CcSettings;
+  credits: CreditInfo;
+  extraUsage: ExtraUsage;
+}
+
+/** Extra usage as Claude Code last recorded it in ~/.claude.json. Keep in step with credits.rs. */
+export interface ExtraUsage {
+  /** oauthAccount.hasExtraUsageEnabled; null when absent. */
+  enabled: boolean | null;
+  /** cachedExtraUsageDisabledReason, e.g. out_of_credits; null when usable or absent. */
+  disabledReason: string | null;
 }
 
 // API credit. Keep in step with src-tauri/src/api_credit.rs and api_task.rs.

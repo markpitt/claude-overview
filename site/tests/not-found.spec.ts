@@ -7,7 +7,7 @@ test('an unknown address gets a 404 status and the page, kept out of search', as
   const response = await page.goto(`${BASE}no/such/page/`);
   expect(response?.status()).toBe(404);
   await expect(page.locator('h1')).toHaveText('Page not found');
-  await expect(page).toHaveTitle('Page not found · Claude Overview');
+  await expect(page).toHaveTitle('Mark Pitt: Claude Overview · Page not found');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   await expect(page.locator('.nf-code')).toHaveAttribute('aria-hidden', 'true');

@@ -32,8 +32,11 @@ pub struct HourRow {
 }
 
 impl Store {
+    /// Opens (or creates) the database, readable by the user only.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
-        Self::init(Connection::open(path)?)
+        let store = Self::init(Connection::open(path)?)?;
+        let _ = crate::net::private_file(path);
+        Ok(store)
     }
 
     #[cfg(test)]
@@ -69,7 +72,47 @@ impl Store {
                  value TEXT NOT NULL
              );",
         )?;
-        Ok(Store { conn })
+        let store = Store { conn };
+        // A newer app may know prices an older one didn't.
+        store.reprice_unpriced()?;
+        Ok(store)
+    }
+
+    /// Prices rows stored without a cost when their model now has a rate.
+    /// Returns how many rows gained a price.
+    pub fn reprice_unpriced(&self) -> rusqlite::Result<usize> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT message_id, request_id, ts_ms, model, project, session_id,
+                    input, output, cache_read, cache_write_5m, cache_write_1h
+             FROM usage_events WHERE cost_usd IS NULL",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(UsageEvent {
+                    message_id: r.get(0)?,
+                    request_id: r.get(1)?,
+                    ts_ms: r.get(2)?,
+                    model: r.get(3)?,
+                    project: r.get(4)?,
+                    session_id: r.get(5)?,
+                    input: r.get(6)?,
+                    output: r.get(7)?,
+                    cache_read: r.get(8)?,
+                    cache_write_5m: r.get(9)?,
+                    cache_write_1h: r.get(10)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut priced = 0;
+        for e in rows {
+            if let Some(cost) = api_cost_usd(&e) {
+                priced += self.conn.execute(
+                    "UPDATE usage_events SET cost_usd = ?3 WHERE message_id = ?1 AND request_id = ?2",
+                    params![e.message_id, e.request_id, cost],
+                )?;
+            }
+        }
+        Ok(priced)
     }
 
     /// Inserts events, ignoring any already seen. Returns how many were new.
@@ -120,6 +163,20 @@ impl Store {
             params![path, offset as i64],
         )?;
         Ok(())
+    }
+
+    /// Forgets read positions for files no longer found, so the table doesn't
+    /// grow with every deleted transcript. Returns how many were dropped.
+    pub fn retain_offsets(&self, keep: &std::collections::HashSet<String>) -> rusqlite::Result<usize> {
+        let paths: Vec<String> = {
+            let mut stmt = self.conn.prepare_cached("SELECT path FROM file_offsets")?;
+            stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut dropped = 0;
+        for p in paths.iter().filter(|p| !keep.contains(*p)) {
+            dropped += self.conn.execute("DELETE FROM file_offsets WHERE path = ?1", [p])?;
+        }
+        Ok(dropped)
     }
 
     /// Forgets read positions, so the next scan reads every file again.
@@ -173,15 +230,32 @@ impl Store {
         rows.collect()
     }
 
-    /// (timestamp, tokens, cost) per response since `from_ms`, oldest first,
-    /// for working out 5-hour blocks.
-    pub fn timeline(&self, from_ms: i64) -> rusqlite::Result<Vec<(i64, i64, f64)>> {
+    /// Each response since `from_ms`, oldest first, with its API-price cost,
+    /// for working out 5-hour blocks. Ids are left empty.
+    pub fn timeline(&self, from_ms: i64) -> rusqlite::Result<Vec<(UsageEvent, f64)>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT ts_ms, input + output + cache_read + cache_write_5m + cache_write_1h,
+            "SELECT ts_ms, model, input, output, cache_read, cache_write_5m, cache_write_1h,
                     COALESCE(cost_usd, 0)
              FROM usage_events WHERE ts_ms >= ?1 ORDER BY ts_ms",
         )?;
-        let rows = stmt.query_map([from_ms], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let rows = stmt.query_map([from_ms], |r| {
+            Ok((
+                UsageEvent {
+                    message_id: String::new(),
+                    request_id: String::new(),
+                    ts_ms: r.get(0)?,
+                    model: r.get(1)?,
+                    project: String::new(),
+                    session_id: String::new(),
+                    input: r.get(2)?,
+                    output: r.get(3)?,
+                    cache_read: r.get(4)?,
+                    cache_write_5m: r.get(5)?,
+                    cache_write_1h: r.get(6)?,
+                },
+                r.get(7)?,
+            ))
+        })?;
         rows.collect()
     }
 
@@ -269,6 +343,29 @@ mod tests {
         assert_eq!(s.setting("k").unwrap().as_deref(), Some("v"));
         s.set_setting("k", None).unwrap();
         assert_eq!(s.setting("k").unwrap(), None);
+    }
+
+    #[test]
+    fn unpriced_rows_are_priced_when_a_rate_appears() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.insert_events(&[ev("x", 5, "claude-future-9", 1)]).unwrap();
+        // Stand in for an older app that didn't know this model.
+        s.conn.execute("UPDATE usage_events SET model = 'claude-opus-5-5'", []).unwrap();
+        assert_eq!(s.reprice_unpriced().unwrap(), 1);
+        assert!(s.unpriced_models(0).unwrap().is_empty());
+        assert!(s.hourly(0).unwrap()[0].cost_usd > 0.0);
+        assert_eq!(s.reprice_unpriced().unwrap(), 0);
+    }
+
+    #[test]
+    fn offsets_for_missing_files_are_dropped() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_offset("/a.jsonl", 1).unwrap();
+        s.set_offset("/gone.jsonl", 2).unwrap();
+        let keep = ["/a.jsonl".to_string()].into_iter().collect();
+        assert_eq!(s.retain_offsets(&keep).unwrap(), 1);
+        assert_eq!(s.offset("/a.jsonl").unwrap(), 1);
+        assert_eq!(s.offset("/gone.jsonl").unwrap(), 0);
     }
 
     #[test]

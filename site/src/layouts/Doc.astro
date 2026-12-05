@@ -1,16 +1,24 @@
 ---
-// A docs page: the page title and lede, the docs list beside it, and the page's prose.
+// A docs page: the page title and lede, the docs list beside it, and the page's prose. The list is
+// the chrome kit's DocsNav: the current page's sections nest under its link, read from the page's
+// own h2s (or, on an API page, passed in with their members).
 import Page from './Page.astro';
-import DocsNav from '../components/DocsNav.astro';
-import type { Page as PageId } from '../lib/site';
+import DocsNav from '@chrome/DocsNav.astro';
+import type { DocsSection } from '@chrome/docs-nav';
+import { headingSections } from '@chrome/docs-sections';
+import { DOCS, path, type Page as PageId } from '../lib/site';
 
 export interface Props {
   title: string;
   description: string;
   page: PageId;
   lede: string;
+  /** The page's sections for the docs list. Left out, they are read from the page's h2s. */
+  sections?: DocsSection[];
 }
-const { title, description, page, lede } = Astro.props;
+const { title, description, page, lede, sections } = Astro.props;
+const body = headingSections(await Astro.slots.render('default'));
+const links = DOCS.map((d) => ({ href: path(d.page), label: d.label, current: d.page === page }));
 ---
 
 <Page title={title} description={description} page={page}>
@@ -20,10 +28,8 @@ const { title, description, page, lede } = Astro.props;
       <p class="co-lede">{lede}</p>
     </header>
     <div class="co-doc-body">
-      <article class="co-prose">
-        <slot />
-      </article>
-      <DocsNav page={page} />
+      <article class="co-prose mpc-docs-content" set:html={body.html} />
+      <DocsNav links={links} sections={sections ?? body.sections} />
     </div>
   </div>
 </Page>

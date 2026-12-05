@@ -8,12 +8,10 @@ use crate::claude_code::parse_rfc3339_ms;
 
 pub const GITHUB_API: &str = "https://api.github.com";
 
-/// GitHub API base; `CLAUDE_OVERVIEW_GITHUB_BASE` points it at a test server.
+/// GitHub API base; `CLAUDE_OVERVIEW_GITHUB_BASE` points it at a test server
+/// in builds that allow test overrides (see `net`).
 fn base() -> String {
-    std::env::var("CLAUDE_OVERVIEW_GITHUB_BASE")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| GITHUB_API.to_string())
+    crate::net::override_var("CLAUDE_OVERVIEW_GITHUB_BASE").unwrap_or_else(|| GITHUB_API.to_string())
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,11 +64,13 @@ fn parse(body: &str, reason: &str) -> Result<Vec<Pr>, String> {
         .items
         .into_iter()
         .filter(|i| reason != "claude" || i.body.as_deref().is_some_and(by_claude))
-        .map(|i| Pr {
+        // Only web links reach the UI, which opens them in the browser.
+        .filter_map(|i| crate::net::web_url(&i.html_url).map(|url| (i, url)))
+        .map(|(i, url)| Pr {
             repo: i.repository_url.rsplitn(3, '/').take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("/"),
             number: i.number,
             title: i.title,
-            url: i.html_url,
+            url,
             author: i.user.login,
             draft: i.draft,
             updated_ms: parse_rfc3339_ms(&i.updated_at).unwrap_or(0),
@@ -136,5 +136,13 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert!(r[1].draft);
         assert!(parse("{\"message\":\"Bad credentials\"", "review").is_err());
+    }
+
+    #[test]
+    fn drops_prs_whose_link_isnt_a_web_link() {
+        let body = BODY.replace("https://github.com/markpitt/other/pull/9", "file:///etc/passwd");
+        let r = parse(&body, "review").unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].number, 4);
     }
 }

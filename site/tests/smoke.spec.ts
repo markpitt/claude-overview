@@ -71,6 +71,33 @@ test('every link within the site resolves', async ({ page, request }) => {
   expect(seen.size).toBeGreaterThanOrEqual(PAGES.length);
 });
 
+// Anything that scrolls sideways at this width must take keyboard focus (Safari does not make scrollers
+// focusable on its own), as a named region with a name of its own on the page (WCAG 2.1.1;
+// docs/plans/2026-11-29-full-site-accessibility-audit.md, H1).
+test('every sideways scroller takes focus and has a unique name', async ({ page }) => {
+  // 320px, the WCAG reflow width, where the most blocks scroll.
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const p of PAGES) {
+    await visit(page, p.path);
+    const scrollers = await page.$$eval('main *', (els) =>
+      els
+        .filter((el) => ['auto', 'scroll'].includes(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth)
+        .map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          tabindex: el.getAttribute('tabindex'),
+          role: el.getAttribute('role'),
+          name: el.getAttribute('aria-label') ?? '',
+        })),
+    );
+    for (const s of scrollers) {
+      expect(s, `${p.path || 'home'}: ${s.tag} "${s.name}"`).toMatchObject({ tabindex: '0', role: 'region' });
+      expect(s.name, `${p.path || 'home'}: ${s.tag} has no name`).not.toBe('');
+    }
+    const names = scrollers.map((s) => s.name.toLowerCase());
+    expect(names.filter((n, i) => names.indexOf(n) !== i), `${p.path || 'home'}: repeated names`).toEqual([]);
+  }
+});
+
 test('the sub-bar marks the current page', async ({ page }) => {
   await visit(page, 'privacy/');
   await expect(page.locator('.mpc-sub a[aria-current="page"]')).toHaveText('Privacy');
@@ -126,4 +153,31 @@ test('every home page section lines up with the hero and keeps the eyebrow headi
     expect(got.left, `${name} left edge`).toBeCloseTo(heroLeft, 0);
     expect({ size: got.size, family: got.family, transform: got.transform }, `${name} style`).toEqual(eyebrow);
   }
+});
+
+// External audit, 03/12/2026 (docs/plans/2026-12-03-external-audit-fixes.md, F1).
+test('every page says the project is independent, and the skip link target takes focus', async ({ page }) => {
+  for (const p of PAGES) {
+    await visit(page, p.path);
+    await expect(page.locator('main .co-independent')).toContainText("isn't made, endorsed or supported by Anthropic");
+    await expect(page.locator('main#main')).toHaveAttribute('tabindex', '-1');
+  }
+});
+
+test('link previews have an image that loads', async ({ page, request }) => {
+  await visit(page, '');
+  const og = await page.locator('meta[property="og:image"]').getAttribute('content');
+  expect(og).toMatch(/^https:\/\/.+\/og-image\.png$/);
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
+  const res = await request.get(BASE + 'og-image.png');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toContain('image/png');
+});
+
+test('the sitemap lists every page', async ({ request }) => {
+  const res = await request.get(BASE + 'sitemap.xml');
+  expect(res.status()).toBe(200);
+  const xml = await res.text();
+  for (const p of PAGES) expect(xml).toContain(`<loc>https://markpitt.dev${BASE}${p.path}</loc>`);
+  expect(xml).not.toContain('404');
 });

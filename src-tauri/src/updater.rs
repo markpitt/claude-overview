@@ -3,6 +3,7 @@
 //! tauri.conf.json and the private key is a GitHub Actions secret.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,6 +33,8 @@ pub struct UpdateState {
     last: Mutex<UpdateSnapshot>,
     pending: Mutex<Option<Update>>,
     check: Notify,
+    /// Set while an install runs, so a second click doesn't start another.
+    installing: AtomicBool,
 }
 
 impl UpdateState {
@@ -43,14 +46,16 @@ impl UpdateState {
             }),
             pending: Mutex::new(None),
             check: Notify::new(),
+            installing: AtomicBool::new(false),
         }
     }
 }
 
-/// `CLAUDE_OVERVIEW_UPDATE_URL` points the check at a test server.
+/// `CLAUDE_OVERVIEW_UPDATE_URL` points the check at a test server, in builds
+/// that allow test overrides (see `net`).
 fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<tauri_plugin_updater::Updater> {
     let mut builder = app.updater_builder();
-    if let Ok(url) = std::env::var("CLAUDE_OVERVIEW_UPDATE_URL") {
+    if let Some(url) = crate::net::override_var("CLAUDE_OVERVIEW_UPDATE_URL") {
         let url = url
             .parse()
             .map_err(|_| tauri_plugin_updater::Error::EmptyEndpoints)?;
@@ -162,6 +167,17 @@ pub fn check_update(state: State<'_, UpdateState>) {
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<UpdateState>();
+    if state.installing.swap(true, Ordering::SeqCst) {
+        return Err("The update is already installing.".into());
+    }
+    let result = install(&app).await;
+    // Only reached when the install failed; success restarts the app.
+    state.installing.store(false, Ordering::SeqCst);
+    result
+}
+
+async fn install(app: &AppHandle) -> Result<(), String> {
     let update = app
         .state::<UpdateState>()
         .pending
@@ -169,7 +185,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         .expect("update lock")
         .clone()
         .ok_or("No update to install. Check again first.")?;
-    publish(&app, |s| {
+    publish(app, |s| {
         s.error = None;
         s.progress = Some((0, None));
     });
@@ -192,7 +208,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         }
         Err(e) => {
             let msg = format!("The update didn't install: {e}");
-            publish(&app, |s| {
+            publish(app, |s| {
                 s.progress = None;
                 s.error = Some(msg.clone());
             });

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useApp } from "../store";
 import { useNow } from "../lib/useNow";
 import { relativeTime } from "../lib/format";
@@ -31,6 +32,7 @@ export function WaitingView({ onShowSettings }: { onShowSettings: () => void }) 
   const refresh = useApp((s) => s.refreshWaiting);
   const setHooks = useApp((s) => s.setHooks);
   const now = useNow(15_000);
+  const [hookError, setHookError] = useState<string | null>(null);
 
   if (!w || !w.checked) return <p className="meta">Checking…</p>;
   const prs = w.prs.items ?? [];
@@ -56,10 +58,22 @@ export function WaitingView({ onShowSettings }: { onShowSettings: () => void }) 
               This adds three entries to <code>{w.hooks.settingsPath ?? "~/.claude/settings.json"}</code> and keeps a
               backup of the file beside it. Your other settings and hooks are left as they are.
             </p>
-            <button type="button" className="primary" disabled={busy} onClick={() => void setHooks(true).catch(() => {})}>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                setHookError(null);
+                setHooks(true).catch((e: unknown) => setHookError(String(e)));
+              }}
+            >
               Add the hooks
             </button>
-            {w.hooks.error && <p className="error">{w.hooks.error}</p>}
+            {(hookError ?? w.hooks.error) && (
+              <p className="error" role="alert">
+                {hookError ?? w.hooks.error}
+              </p>
+            )}
           </div>
         ) : w.sessions.length === 0 ? (
           <p className="meta">No sessions waiting for you.</p>

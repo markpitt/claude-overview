@@ -10,10 +10,12 @@ mod batches;
 mod cc_service;
 mod cc_task;
 mod claude_code;
+mod credits;
 mod github;
 mod hooks;
 mod hotkey;
 mod keys;
+mod net;
 mod status;
 mod store;
 mod tray_icon;
@@ -161,11 +163,7 @@ fn apply_status(app: &AppHandle, snap: &StatusSnapshot) {
 
 fn spawn_status_poller(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let client = match reqwest::Client::builder()
-            .user_agent(concat!("claude-overview/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(20))
-            .build()
-        {
+        let client = match net::public_client(Duration::from_secs(20)) {
             Ok(c) => c,
             Err(e) => {
                 let snap = StatusSnapshot::unknown(format!("HTTP client: {e}"));
@@ -330,8 +328,9 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             // Local cache: Claude Code usage, read positions and settings.
+            // Private to the user: it holds project paths and spend history.
             let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
+            net::private_dir(&data_dir)?;
             let store = store::Store::open(&data_dir.join("overview.db"))
                 .map_err(|e| format!("opening the local database: {e}"))?;
             let store = Arc::new(Mutex::new(store));
