@@ -163,11 +163,7 @@ where
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("claude-overview/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .ok();
+        let client = crate::net::keyed_client(Duration::from_secs(30)).ok();
         let dir = hooks::markers_dir();
         if let Some(d) = &dir {
             let _ = std::fs::create_dir_all(d);

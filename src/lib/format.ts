@@ -84,7 +84,7 @@ export function dayMonth(ms: number, timeZone?: string): string {
   return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "2-digit", timeZone });
 }
 
-/** A home folder shortened to "~": "/home/mark/.claude/projects" reads "~/.claude/projects". */
+/** A home folder shortened to "~": "/home/user/.claude/projects" reads "~/.claude/projects". */
 export function tildePath(path: string): string {
   return path.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=[/\\]|$)/, "~");
 }

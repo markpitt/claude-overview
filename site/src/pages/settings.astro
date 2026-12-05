@@ -24,6 +24,7 @@ import alertsLight from '../../../docs/screenshots/settings-alerts-light.png';
   <h2>Max plan and Claude Code</h2>
   <ul>
     <li><strong>Claude Code folder</strong>: where the transcripts are. Leave it empty for <code>~/.claude/projects</code>, or <code>$CLAUDE_CONFIG_DIR/projects</code> when that is set.</li>
+    <li><strong>Plan for credit estimates</strong>: your plan, from the list Claude Code keeps in <code>~/.claude.json</code> (Pro is worked out from the Max plans). Left on <em>Automatic</em> (the default), it is the plan Claude Code records for your sign-in, unless you have set a 5-hour dollar allowance, which is then kept; choose <em>Dollar allowance</em> to keep using dollars. When a plan is known and the list is found, the 5-hour block is shown as a share of the plan's credits, using Claude Code's own weight for each model. The list is undocumented and can change, so without it the dollar allowance below is used.</li>
     <li><strong>5-hour block allowance</strong> and <strong>weekly allowance</strong>, in dollars at API prices. Anthropic doesn't publish the Max plan limits, so these are your estimates. A good starting point: note what the block cost the last time you hit a limit.</li>
     <li><strong>Plan price per month</strong>, so the last 30 days can be shown as a multiple of what you pay.</li>
   </ul>

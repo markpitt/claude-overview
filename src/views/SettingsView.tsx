@@ -76,6 +76,15 @@ export function SettingsView() {
           Claude Overview {version && `v${version}`}. Source and releases at{" "}
           <Link href="https://github.com/markpitt/claude-overview">github.com/markpitt/claude-overview</Link>.
         </p>
+        <p>
+          Claude Overview is my own project. It isn't made, endorsed or supported by Anthropic. Claude is a trademark of
+          Anthropic.
+        </p>
+        <p className="meta">
+          MIT licence. The app is built from open-source packages and the Inter and JetBrains Mono fonts, each under its
+          own licence: <code>THIRD_PARTY_LICENSES.txt</code> ships with the app and is attached to{" "}
+          <Link href="https://github.com/markpitt/claude-overview/releases">each release</Link>.
+        </p>
       </section>
     </div>
   );

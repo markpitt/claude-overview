@@ -161,6 +161,15 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 3px 0 0; accent-colo
 .chip-danger { color: var(--danger); }
 .chip-muted { color: var(--muted); }
 
+/* Extra usage that can't be used: a warning chip under the 5-hour block. */
+.extra-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 /* ---- Layout: main window ---- */
 .main-layout { display: flex; flex-direction: column; height: 100vh; }
 .app-bar {
@@ -364,6 +373,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 3px 0 0; accent-colo
 label.check { display: flex; flex-direction: row; align-items: flex-start; gap: var(--space-2); }
 .form label.check > span:first-child { font: inherit; }
 .form select { max-width: 140px; }
+.form select.wide { max-width: none; }
 .shortcut { min-width: 140px; }
 .shortcut.recording { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 .update-ready {

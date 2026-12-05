@@ -15,13 +15,28 @@ I built it because I use Claude Code and the Claude API every day, and checking 
 - **What's waiting**: Claude Code sessions, batches in progress and pull requests to review
 - **Alerts**, a **global shortcut** for the pop-over, and **signed updates** from GitHub releases
 
-Early days: 0.1.2 is the current release. The Max plan figures are estimates against limits you set yourself, because Anthropic doesn't publish them.
+Early days: 0.1.3 is the current release. The Max plan figures are estimates against limits you set yourself, because Anthropic doesn't publish them.
+
+Claude Overview is my own project. It isn't made, endorsed or supported by Anthropic. Claude is a trademark of Anthropic.
 
 Built with [Tauri 2](https://tauri.app), React and TypeScript. Rust owns every network call and key; the webviews only draw what Rust sends.
 
 ![Overview, dark](docs/screenshots/overview.png)
 
 ![Overview, light](docs/screenshots/overview-light.png)
+
+## Installing
+
+Download the file for your system from the [latest release](https://github.com/markpitt/claude-overview/releases/latest): the `.exe` installer for Windows, the `.deb` or `.AppImage` for Linux, or the universal `.dmg` for macOS. From 0.1.3, `SHA256SUMS.txt` on the release lets you check the download (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
+
+The installers aren't signed at the operating system level, so the first launch needs one extra step:
+
+- **Windows**: SmartScreen says *Windows protected your PC*. Choose *More info*, then *Run anyway*.
+- **macOS**: drag the app to Applications and open it. When macOS says it can't check the app, open System Settings → Privacy & Security, choose *Open Anyway* beside the Claude Overview message, and confirm. If macOS says the app is damaged, that is the download's quarantine flag: `xattr -dr com.apple.quarantine "/Applications/Claude Overview.app"`, then open it again.
+- **Linux AppImage**: make it executable with `chmod +x Claude.Overview_*_amd64.AppImage`. AppImages need FUSE 2: `sudo apt install libfuse2` (`libfuse2t64` on Ubuntu 24.04 and later), or run it with `--appimage-extract-and-run`.
+- **Linux .deb**: `sudo apt install ./Claude.Overview_*_amd64.deb`.
+
+Updates after that are signed and install from Settings.
 
 ## Using it
 
@@ -45,6 +60,10 @@ Claude Code writes a transcript for every session under `~/.claude/projects` (or
 - a **log reader** panel with the folder, file and line counts and a *Rescan* button.
 
 Anthropic does not publish Max plan limits, so the block window follows the convention community tools use (a block starts at the hour of your first message and lasts 5 hours) and the allowances are your own estimates, set in Settings. A good starting point: note what the block cost the last time you hit a limit. claude.ai chats are not in these logs, so they are not counted.
+
+**Plan credits.** Claude Code keeps a copy of its remote settings in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), and one block in it, `tengu_amber_tally`, lists a 5-hour credit budget per Max plan and a credit weight per model. When that block is there, the app uses the plan you choose in Settings or, left on *Automatic* (the default), the plan Claude Code records for your sign-in in the same file (`oauthAccount.organizationRateLimitTier`), and the 5-hour block is shown as a share of the plan's credits, using those weights, rather than against your dollar estimate. The block is undocumented and can change or disappear with any Claude Code release, so the app reads it live, re-reads it when the file changes and falls back to your dollar allowance whenever it is missing. Automatic never overrides a 5-hour dollar allowance you have already set: choose a plan in Settings to switch to credits, or *Dollar allowance* to keep dollars whatever happens. The weights don't say how they apply to each kind of token; the app counts output five times, cache writes as input and cache reads as free (`src-tauri/src/credits.rs`). Pro is not listed, so its budget is worked out from the Max plans: one Max multiple (a 5x plan's budget divided by 5). Treat all of this as an estimate and compare it with `/usage` in Claude Code.
+
+**Extra usage with no credit.** The same file records whether extra usage (paid usage past your plan's limits) is switched on (`oauthAccount.hasExtraUsageEnabled`) and, when Claude Code can't use it, why (`cachedExtraUsageDisabledReason`, for example `out_of_credits`). When it is switched on but has no credit, the 5-hour block shows a warning chip, *Extra usage: no credit*, and one desktop alert says so (under the plan alert switch), because work is then likely to stop when a 5-hour block runs out rather than carry on at extra usage rates. Any other recorded reason shows *Extra usage unavailable*. The block alert also says work is likely to stop. The reason is a value Claude Code caches, so the warning reflects what Claude Code last recorded: after you add credit, it clears when Claude Code next refreshes it. Neither key is documented, so if either is missing the app shows nothing rather than guess, and a briefly missing file keeps the last reading.
 
 Costs use the API price list in `src-tauri/src/claude_code.rs`. A model missing from it is counted in tokens and listed under *No price for*.
 
@@ -101,7 +120,7 @@ Once a day the app checks GitHub releases for a newer version. When there is one
 
 1. Set the version everywhere: `node scripts/version.mjs 0.2.0`, then commit and merge.
 2. Tag the merge and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The *Release* workflow checks the tag matches the version, builds Linux (.deb, AppImage), Windows (NSIS installer) and macOS (universal .app, .dmg), signs the update files and attaches everything, with `latest.json`, to a **draft** release.
+3. The *Release* workflow checks the tag matches the version, builds Linux (.deb, AppImage), Windows (NSIS installer) and macOS (universal .app, .dmg), signs the update files and attaches everything, with `latest.json`, to a **draft** release. It also writes `THIRD_PARTY_LICENSES.txt` (cargo-about for the Rust crates, plus the npm packages and fonts; `src-tauri/about.toml` lists the accepted licences) into every installer, then points `latest.json` at the public download links, gives it release notes, and adds `SHA256SUMS.txt`.
 4. Review the draft on GitHub and publish it. Installed apps pick it up within a day.
 
 The signing key is made once with `npx @tauri-apps/cli signer generate -w ~/.tauri/claude-overview.key` (the full package name, so it works outside the checkout) and lives in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the key file's contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. Losing the private key means installed copies can't update; they would need a manual reinstall with a new key. Builds are unsigned at the OS level, so Windows SmartScreen and macOS Gatekeeper warn on first install.
@@ -123,6 +142,8 @@ npm run typecheck && npm run lint && npm test
 ```
 
 The Claude Code screenshots use synthetic transcripts (`CLAUDE_CONFIG_DIR` pointed at a demo folder), not real sessions.
+
+The `CLAUDE_OVERVIEW_*` overrides below only work in debug builds (`npm run tauri dev`) or a release build made with `npm run tauri build -- --features test-overrides`. Published installers ignore them. Requests that carry a key or token use HTTPS only and never follow a redirect; debug and test-override builds allow plain `http` so a local mock works.
 
 `CLAUDE_OVERVIEW_API_BASE` points the credit poller at a test server; the API screenshots used a local mock with made-up spend.
 
@@ -180,6 +201,6 @@ See [docs/plan.md](docs/plan.md) for the full plan and decisions.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The bundled Inter and JetBrains Mono fonts are under the SIL Open Font License.
+MIT, see [LICENSE](LICENSE). The bundled Inter and JetBrains Mono fonts are under the SIL Open Font License. The installers carry `THIRD_PARTY_LICENSES.txt`, with the licence of every Rust crate, npm package and font built into the app; each release has a copy attached.
 
 The licence covers the code and docs. It doesn't cover the markpitt name or brand: the MARKPITT wordmark, the logo and the banners are © 2026 Mark Pitt, all rights reserved.

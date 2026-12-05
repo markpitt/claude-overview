@@ -10,7 +10,7 @@ import { StatusView } from "./StatusView";
 import { SettingsView } from "./SettingsView";
 import { WaitingView } from "./WaitingView";
 import { waitingCounts } from "../lib/waiting";
-import { displayShortcut, isMac } from "../lib/hotkey";
+import { displayShortcut, shortcutCaps, isMac } from "../lib/hotkey";
 import { formatCount } from "../lib/format";
 import type { HotkeyStatus, Level } from "../types";
 import { ClaudeCodeView } from "./ClaudeCodeView";
@@ -41,7 +41,7 @@ function ShortcutKeys({ tab }: { tab: Tab }) {
   const mac = isMac();
   const shown = displayShortcut(accel, mac);
   if (!accel) return <p className="meta">Off</p>;
-  const keys = mac ? [...shown] : shown.split("+");
+  const keys = shortcutCaps(accel, mac);
   return (
     <p className="keys meta">
       <span className="caps" aria-label={shown}>

@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Made by the release workflow (scripts/third-party-licences.mjs) and bundled into the installers
+src-tauri/THIRD_PARTY_LICENSES.txt

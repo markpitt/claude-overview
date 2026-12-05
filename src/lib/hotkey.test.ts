@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayShortcut, fromKeyEvent } from "./hotkey";
+import { displayShortcut, fromKeyEvent, shortcutCaps } from "./hotkey";
 
 const key = (code: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({
   ctrlKey: false,
@@ -28,5 +28,12 @@ describe("shortcuts", () => {
     expect(displayShortcut("CommandOrControl+Alt+O", false)).toBe("Ctrl+Alt+O");
     expect(displayShortcut("CommandOrControl+Alt+O", true)).toBe("⌘⌥O");
     expect(displayShortcut("", false)).toBe("Off");
+  });
+
+  it("keeps multi-letter key names whole on key caps", () => {
+    expect(shortcutCaps("CommandOrControl+Alt+Space", true)).toEqual(["⌘", "⌥", "Space"]);
+    expect(shortcutCaps("CommandOrControl+F5", true)).toEqual(["⌘", "F5"]);
+    expect(shortcutCaps("CommandOrControl+Alt+O", false)).toEqual(["Ctrl", "Alt", "O"]);
+    expect(shortcutCaps("", true)).toEqual([]);
   });
 });

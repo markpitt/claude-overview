@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useApp } from "../store";
 import { Lockup } from "../components/Brand";
@@ -17,6 +18,15 @@ export function Popover() {
   const waiting = useApp((s) => s.waiting);
   const now = useNow();
   const unhealthy = (status?.components ?? []).filter((c) => c.level !== "ok");
+
+  // Escape closes the pop-over, like a menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") void invoke("hide_popover");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="popover">

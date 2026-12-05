@@ -82,6 +82,7 @@ async fn scan_once(app: &AppHandle, lines: &mut (u64, u64)) -> CcSummary {
         let mut store = store.lock().expect("store lock");
         if reset {
             let _ = store.reset_offsets();
+            let _ = store.reprice_unpriced();
         }
         let settings = CcSettings::load(&store);
         let root = cc_service::folder(&settings);

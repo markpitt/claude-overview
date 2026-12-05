@@ -245,20 +245,31 @@ pub struct Block {
     pub tokens: i64,
     pub cost_usd: f64,
     pub messages: i64,
+    /// Plan credits, from Claude Code's own weights (see credits.rs). Zero
+    /// when those weren't found.
+    pub credits: f64,
+    /// Responses whose model has no credit weight, so `credits` leaves them out.
+    pub uncredited: i64,
 }
+
+/// One response for [`blocks`]: time, tokens, API-price cost and plan credits
+/// (None when the model has no weight or there is no weight table).
+pub type TimelineEvent = (i64, i64, f64, Option<f64>);
 
 /// Groups events (sorted by time) into 5-hour usage blocks. A block starts
 /// at the hour of the first message after the previous block ended. This is
 /// an estimate of Anthropic's window, which isn't published: it is the same
 /// convention community tools use.
-pub fn blocks(events: &[(i64, i64, f64)]) -> Vec<Block> {
+pub fn blocks(events: &[TimelineEvent]) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
-    for &(ts, tokens, cost) in events {
+    for &(ts, tokens, cost, credits) in events {
         match out.last_mut() {
             Some(b) if ts < b.end_ms => {
                 b.tokens += tokens;
                 b.cost_usd += cost;
                 b.messages += 1;
+                b.credits += credits.unwrap_or(0.0);
+                b.uncredited += i64::from(credits.is_none());
                 b.last_activity_ms = b.last_activity_ms.max(ts);
             }
             _ => {
@@ -270,6 +281,8 @@ pub fn blocks(events: &[(i64, i64, f64)]) -> Vec<Block> {
                     tokens,
                     cost_usd: cost,
                     messages: 1,
+                    credits: credits.unwrap_or(0.0),
+                    uncredited: i64::from(credits.is_none()),
                 });
             }
         }
@@ -364,9 +377,9 @@ mod tests {
     fn blocks_start_on_the_hour_and_last_five_hours() {
         let h = HOUR_MS;
         let ev = vec![
-            (10 * h + 20 * 60_000, 100, 1.0), // 10:20 opens 10:00-15:00
-            (14 * h + 59 * 60_000, 50, 0.5),  // still inside
-            (15 * h + 5 * 60_000, 10, 0.1),   // 15:05 opens 15:00-20:00
+            (10 * h + 20 * 60_000, 100, 1.0, Some(40.0)), // 10:20 opens 10:00-15:00
+            (14 * h + 59 * 60_000, 50, 0.5, None),        // still inside, unknown model
+            (15 * h + 5 * 60_000, 10, 0.1, Some(2.0)),    // 15:05 opens 15:00-20:00
         ];
         let b = blocks(&ev);
         assert_eq!(b.len(), 2);
@@ -374,12 +387,15 @@ mod tests {
         assert_eq!(b[0].end_ms, 15 * h);
         assert_eq!(b[0].tokens, 150);
         assert_eq!(b[0].messages, 2);
+        assert_eq!(b[0].credits, 40.0);
+        assert_eq!(b[0].uncredited, 1);
         assert_eq!(b[1].start_ms, 15 * h);
+        assert_eq!(b[1].credits, 2.0);
     }
 
     #[test]
     fn project_names_come_from_the_last_path_part() {
-        assert_eq!(project_name("/home/mark/src/claude-overview"), "claude-overview");
-        assert_eq!(project_name("C:\\Users\\Mark\\src\\tiny\\"), "tiny");
+        assert_eq!(project_name("/home/user/src/claude-overview"), "claude-overview");
+        assert_eq!(project_name("C:\\Users\\user\\src\\tiny\\"), "tiny");
     }
 }

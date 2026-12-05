@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 pub const STATUS_BASE: &str = "https://status.claude.com/api/v2";
 
 /// Feed base URL. `CLAUDE_OVERVIEW_STATUS_BASE` overrides it so the UI can be
-/// tested against saved fixtures (for example a degraded feed).
+/// tested against saved fixtures (for example a degraded feed), in builds that
+/// allow test overrides (see `net`).
 pub fn status_base() -> String {
-    std::env::var("CLAUDE_OVERVIEW_STATUS_BASE").unwrap_or_else(|_| STATUS_BASE.to_string())
+    crate::net::override_var("CLAUDE_OVERVIEW_STATUS_BASE").unwrap_or_else(|| STATUS_BASE.to_string())
 }
 
 /// How serious things are right now. Drives the tray icon colour.
@@ -196,7 +197,7 @@ fn convert_incident(raw: RawIncident) -> Incident {
         resolved_at: raw.resolved_at,
         scheduled_for: raw.scheduled_for,
         scheduled_until: raw.scheduled_until,
-        url: raw.shortlink,
+        url: raw.shortlink.as_deref().and_then(crate::net::web_url),
         components: raw.components.into_iter().map(|c| c.name).collect(),
         latest_update: raw.incident_updates.into_iter().next().map(|u| u.body),
     }

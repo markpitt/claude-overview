@@ -62,6 +62,13 @@ function keyName(code: string): string | null {
 /** "CommandOrControl+Alt+O" as people see it: "Ctrl+Alt+O", or "⌘⌥O" on a Mac. */
 export function displayShortcut(accel: string, mac: boolean): string {
   if (!accel) return "Off";
+  const shown = shortcutCaps(accel, mac);
+  return mac ? shown.join("") : shown.join("+");
+}
+
+/** One key cap per key: modifiers as symbols on macOS, and key names such as "Space" or "F5" kept whole. */
+export function shortcutCaps(accel: string, mac: boolean): string[] {
+  if (!accel) return [];
   const parts = accel.split("+");
   const names: Record<string, [string, string]> = {
     CommandOrControl: ["Ctrl", "⌘"],
@@ -73,8 +80,7 @@ export function displayShortcut(accel: string, mac: boolean): string {
     Option: ["Alt", "⌥"],
     Shift: ["Shift", "⇧"],
   };
-  const shown = parts.map((p) => names[p]?.[mac ? 1 : 0] ?? p);
-  return mac ? shown.join("") : shown.join("+");
+  return parts.map((p) => names[p]?.[mac ? 1 : 0] ?? p);
 }
 
 export function isMac(): boolean {

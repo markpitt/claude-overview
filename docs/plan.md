@@ -1,12 +1,12 @@
 # Plan
 
-The living plan is a Claude Doc: <https://claude.ai/artifact/BegSD6Z9Rup6s4Qu1yzDVc>. This file records the decisions so the repo stands on its own.
+This file records the decisions the app was built on, so the repo stands on its own.
 
 ## Decisions (23 November 2026)
 
 | # | Decision | Answer |
 | --- | --- | --- |
-| 1 | Accounts | Max subscription plus the Console org holding its $100 monthly API credit (resets on the 17th) |
+| 1 | Accounts | A Max subscription plus a Console organisation with a monthly API credit allowance |
 | 2 | Max plan limits | Local Claude Code logs measured against limits entered in Settings, plus a link to claude.ai usage. No unofficial endpoints. |
 | 3 | What's waiting | Claude Code sessions waiting for input, Message Batches in progress, GitHub PRs by Claude or awaiting review |
 | 4 | Shape | Tray icon, pop-over and main window |

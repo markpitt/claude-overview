@@ -11,7 +11,7 @@ html { scroll-padding-top: 80px; }
 :where(.co-site main) a { color: var(--accent-text); text-underline-offset: 3px; }
 :where(.co-site main) a:hover { text-decoration-thickness: 2px; }
 .co-site main :focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; border-radius: var(--radius-sm); }
-:where(.co-site) code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-pill); padding: 1px 6px; border-radius: var(--radius-sm); }
+:where(.co-site) code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-pill); padding: 1px 6px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 :where(.co-site) kbd { font-family: var(--font-mono); font-size: 0.88em; padding: 1px 6px; border: 1px solid var(--border-control); border-radius: var(--radius-sm); }
 
 .co-wrap { max-width: calc(1024px + 2 * var(--space-6)); margin: 0 auto; padding: 0 var(--space-6); }
@@ -27,7 +27,7 @@ html { scroll-padding-top: 80px; }
 .co-btn.primary { background: var(--accent-text); border-color: var(--accent-text); color: var(--on-accent-text); }
 .co-btn:hover { text-decoration: underline; }
 .co-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin-top: var(--space-6); padding: 0; list-style: none; font: var(--type-small); color: var(--muted); }
-.co-section { padding: var(--space-16) 0; border-top: 1px solid color-mix(in oklab, var(--ink) 10%, transparent); }
+.co-section { padding: var(--space-16) 0; }
 .co-section > .co-wrap > h2 { margin-bottom: var(--space-8); }
 .co-features { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); padding: 0; list-style: none; }
 .co-feature { padding: var(--space-6); background: var(--surface-card); border: 1px solid color-mix(in oklab, var(--ink) 10%, transparent); border-radius: var(--radius-md); }
@@ -48,13 +48,8 @@ html { scroll-padding-top: 80px; }
 
 /* Docs pages */
 .co-doc-head { padding: var(--space-12) 0 var(--space-8); }
-.co-doc-head h1 { font: var(--type-h1); letter-spacing: var(--type-h1-tracking); }
+.co-doc-head h1 { font: var(--type-h1); letter-spacing: var(--type-h1-tracking); overflow-wrap: anywhere; }
 .co-doc-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--space-12); padding-bottom: var(--space-16); }
-.co-docs-nav h2 { font: var(--type-ui-label); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: var(--space-3); }
-.co-docs-nav ul { padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); position: sticky; top: 140px; }
-.co-docs-nav a { color: var(--muted); text-decoration: none; }
-.co-docs-nav a:hover { color: var(--ink); text-decoration: underline; }
-.co-docs-nav a[aria-current] { color: var(--ink); font-weight: 600; }
 
 /* Prose sits inside a .co-wrap, never on it: its max-width would shrink the frame and centre it,
  * and its h2 rule would override a .co-eyebrow section heading. */
@@ -77,6 +72,8 @@ html { scroll-padding-top: 80px; }
   .co-hero { padding: var(--space-12) 0 var(--space-8); }
   .co-hero h1, .co-doc-head h1 { font-size: 32px; }
   .co-doc-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
-  .co-docs-nav { order: -1; }
-  .co-docs-nav ul { position: static; flex-direction: row; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+  .co-doc-body > .mpc-docs { order: -1; }
 }
+
+/* The independence line at the foot of every page, above the footer. */
+.co-independent { padding-block: var(--space-6); font: var(--type-small); color: var(--muted); }

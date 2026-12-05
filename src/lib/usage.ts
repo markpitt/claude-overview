@@ -1,4 +1,4 @@
-import type { HourRow } from "../types";
+import type { ExtraUsage, HourRow } from "../types";
 
 export const DAY_MS = 86_400_000;
 
@@ -116,4 +116,30 @@ export function share(used: number, limit: number | null): number | null {
 /** Local time of day, "14:05". */
 export function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
+
+/**
+ * A warning when Claude Code last recorded extra usage as switched on but unusable, so work is likely to stop when
+ * the 5-hour block runs out rather than carry on at extra usage rates. The reason is a cached value, so it can lag.
+ * Null when it is usable, switched off or not recorded.
+ */
+export function extraUsageWarning(e: ExtraUsage | undefined): { label: string; detail: string } | null {
+  if (!e || e.enabled !== true || !e.disabledReason) return null;
+  if (e.disabledReason === "out_of_credits") {
+    return {
+      label: "Extra usage: no credit",
+      detail:
+        "Claude Code last recorded that extra usage is switched on but has no credit, so work is likely to stop when a 5-hour block runs out. If you have added credit since, this clears when Claude Code next checks.",
+    };
+  }
+  return {
+    label: "Extra usage unavailable",
+    detail: `Claude Code last recorded that extra usage is switched on but can't be used (${e.disabledReason.replace(/_/g, " ")}), so work is likely to stop when a 5-hour block runs out.`,
+  };
+}
+
+/** "default_claude_max_5x" to "Max 5x": a readable name for a plan tier key in Claude Code's credit table. */
+export function planLabel(key: string): string {
+  const rest = key.replace(/^default_/, "").replace(/^claude_/, "").replace(/_/g, " ").trim();
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : key;
 }

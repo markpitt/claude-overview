@@ -7,7 +7,7 @@ import { path, REPO_URL } from '../lib/site';
   title="Privacy"
   page="privacy/"
   description="What Claude Overview reads on your machine, what it stores, and the only places it sends anything."
-  lede="Claude Overview has no server and no analytics. It talks to four services, and only those you give it a key for beyond the first."
+  lede="Claude Overview has no server and no analytics. Two of the services it talks to need nothing from you: the status feed and the update check. The other two are used only if you give the app a key or token for them."
 >
   <h2>Who handles the network</h2>
   <p>
@@ -16,7 +16,7 @@ import { path, REPO_URL } from '../lib/site';
   </p>
 
   <h2>What leaves your machine, and where it goes</h2>
-  <div class="co-table">
+  <div class="co-table" tabindex="0" role="region" aria-label="Table: what leaves your machine, and where it goes">
     <table>
       <thead><tr><th>Service</th><th>When</th><th>What is sent</th></tr></thead>
       <tbody>
@@ -36,15 +36,20 @@ import { path, REPO_URL } from '../lib/site';
           <td>Your GitHub token, to search for open pull requests waiting for your review or opened by Claude Code. Only if you add one.</td>
         </tr>
         <tr>
-          <td>github.com</td>
+          <td>github.com, which hands downloads to release-assets.githubusercontent.com</td>
           <td>Once a day</td>
-          <td>A request for the latest release's <code>latest.json</code>, and the package itself when you choose <em>Install and restart</em>.</td>
+          <td>A plain request for the latest release's <code>latest.json</code>, and the package itself when you choose <em>Install and restart</em>. No key, nothing about you.</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Each key goes only to the service it belongs to. Nothing is sent to me or to anyone else.
+    Each key goes only to the service it belongs to. Requests that carry a key or token use HTTPS only and never follow
+    a redirect, so a key can't be passed on to another host. Nothing is sent to me or to anyone else.
+  </p>
+  <p>
+    Releases before 0.1.3 pointed the update download at api.github.com rather than github.com. From 0.1.3 the update
+    check and download go through github.com only.
   </p>
 
   <h2>What it reads on your machine</h2>
@@ -54,8 +59,15 @@ import { path, REPO_URL } from '../lib/site';
       line: model, tokens, time and project. The transcripts are read where they are and never sent anywhere.
     </li>
     <li>
+      Claude Code's <code>~/.claude.json</code> (or <code>$CLAUDE_CONFIG_DIR/.claude.json</code>). The app reads and
+      parses the whole file, which also holds your account details, to find three things: the plan credit budgets and
+      per-model credit weights Claude Code keeps there, your account's plan tier, and whether extra usage is switched on
+      and why Claude Code says it can't be used (for example, no credit). It keeps only those, never changes the file
+      and never sends any of it anywhere.
+    </li>
+    <li>
       Claude Code's <code>settings.json</code>, only when you add or remove the hooks, to
-      add or take out its own three entries. A backup is kept beside it.
+      add or take out its own three entries. The first change keeps a backup of the file as it was, beside it.
     </li>
   </ul>
 
@@ -66,8 +78,13 @@ import { path, REPO_URL } from '../lib/site';
       transcript, your settings, the last good API credit figures, and which alerts it has already sent.
     </li>
     <li>
-      Marker files in the same folder, written by the Claude Code hooks when a session is waiting, and removed when the
-      session moves on or ends.
+      Marker files in the same folder, written by the Claude Code hooks when a session is waiting. Each holds the
+      session's project folder, its transcript's path and up to 200 characters of Claude's last message. A marker is
+      deleted when the session ends, or once the app sees you've replied; any left over are deleted after 7 days.
+    </li>
+    <li>
+      On macOS and Linux the data folder and everything in it can be read only by your user account. On Windows it sits
+      in your own profile.
     </li>
     <li>
       Keys and the GitHub token in the OS keychain (Keychain, Credential Manager or the Secret Service), never in the
